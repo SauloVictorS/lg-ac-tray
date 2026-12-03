@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LgAcTray/LgAcTray.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LgAcTray.Tests/LgAcTray.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Só o NotifyIcon e o menu da bandeja vêm do Windows Forms. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>LgAcTray</RootNamespace>
+    <AssemblyName>LgAcTray</AssemblyName>
+    <Product>Ar-condicionado LG</Product>
+    <Description>Controle dos ares-condicionados LG (ThinQ) pela bandeja do Windows.</Description>
+    <Version>0.1.0</Version>
+    <!-- O ícone do .exe (no Explorer e nos atalhos) fica de fora por padrão: com ele embutido, o
+         Kaspersky marca o executável como suspeito (VHO:Trojan.Win32.Sdum.gen, heurística da nuvem).
+         O ícone da bandeja é desenhado em código e não depende disto. Para embutir: -p:EmbutirIcone=true -->
+    <ApplicationIcon Condition="Exists('Assets\app.ico') And '$(EmbutirIcone)' == 'true'">Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
+    <!-- O DPI fica no app.manifest porque o app é WPF (o aviso é do analisador do Windows Forms). -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF e Windows Forms juntos: os nomes do Forms e do Drawing não entram em todo arquivo. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LgAcTray.Tests" />
+  </ItemGroup>
+
+</Project>
