@@ -1,6 +1,6 @@
-// O ícone da bandeja: clique esquerdo abre o painel; o direito abre o menu rápido (ligar e
-// desligar cada aparelho, cenas, temperatura). A dica mostra o estado de cada um, e o ícone muda:
-// azul com algum ligado, só o floco com todos desligados, ponto âmbar quando algo precisa de atenção.
+// The tray icon: left click opens the panel; right click opens the quick menu (turn each unit on
+// and off, scenes, temperature). The tooltip shows the state of each one, and the icon changes:
+// blue with some unit on, just the snowflake with all off, an amber dot when something needs attention.
 
 using System.Drawing;
 using System.Windows.Forms;
@@ -11,182 +11,183 @@ namespace LgAcTray.UI;
 
 public sealed class TrayIcon : IDisposable
 {
-    readonly NotifyIcon _icone;
+    readonly NotifyIcon _notify;
     readonly AcService _svc;
-    readonly Action<bool> _abrirPainel;
-    readonly Action _sair;
-    Icon? _atual;
-    (IconeEstado, bool, int)? _desenhado;
+    readonly Action<bool> _openPanel;
+    readonly Action _exit;
+    Icon? _current;
+    (TrayState, bool, int)? _drawn;
 
-    public TrayIcon(AcService svc, Action<bool> abrirPainel, Action alternarPainel, Action sair)
+    /// <param name="openPanel">Opens the panel; true opens it on the settings.</param>
+    public TrayIcon(AcService svc, Action<bool> openPanel, Action togglePanel, Action exit)
     {
         _svc = svc;
-        _abrirPainel = abrirPainel;
-        _sair = sair;
+        _openPanel = openPanel;
+        _exit = exit;
         var menu = new ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = true };
         menu.Opening += (_, e) =>
         {
-            MontarMenu(menu);
-            // Um menu vazio chega aqui já cancelado: montado agora, ele abre.
+            BuildMenu(menu);
+            // An empty menu arrives here already canceled: built now, it opens.
             e.Cancel = false;
         };
-        _icone = new NotifyIcon { ContextMenuStrip = menu, Text = "Ar-condicionado" };
-        _icone.MouseClick += (_, e) =>
+        _notify = new NotifyIcon { ContextMenuStrip = menu, Text = L.App };
+        _notify.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left) alternarPainel();
+            if (e.Button == MouseButtons.Left) togglePanel();
         };
-        _icone.BalloonTipClicked += (_, _) => _abrirPainel(false);
-        _svc.Mudou += Atualizar;
-        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => Atualizar();
-        Atualizar();
-        _icone.Visible = true;
+        _notify.BalloonTipClicked += (_, _) => _openPanel(false);
+        _svc.Changed += Refresh;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => Refresh();
+        Refresh();
+        _notify.Visible = true;
     }
 
-    /// <summary>A dica e o ícone a partir do estado guardado.</summary>
-    public void Atualizar()
+    /// <summary>The tooltip and the icon from the stored state.</summary>
+    public void Refresh()
     {
-        _icone.Text = _svc.Dica();
-        var u = _svc.Unidades;
-        var estado =
-            !_svc.TemToken || (_svc.ErroGeral is not null && u.Count == 0) || u.Any(x => x.Estado?.Erro == true || (x.Estado is null && x.Erro is not null)) ? IconeEstado.Atencao
-            : u.Any(x => x.Estado?.Ligado == true) ? IconeEstado.Ligado
-            : IconeEstado.Desligado;
-        var clara = IconRenderer.BarraClara();
+        _notify.Text = _svc.Tooltip();
+        var u = _svc.Units;
+        var state =
+            !_svc.HasToken || (_svc.GeneralError is not null && u.Count == 0) || u.Any(x => x.State?.Fault == true || (x.State is null && x.Error is not null)) ? TrayState.Attention
+            : u.Any(x => x.State?.On == true) ? TrayState.On
+            : TrayState.Off;
+        var light = IconRenderer.LightTaskbar();
         var px = SystemInformation.SmallIconSize.Width;
-        if (_desenhado == (estado, clara, px)) return;
-        _desenhado = (estado, clara, px);
-        var novo = IconRenderer.Icone(px, estado, clara);
-        _icone.Icon = novo;
-        _atual?.Dispose();
-        _atual = novo;
+        if (_drawn == (state, light, px)) return;
+        _drawn = (state, light, px);
+        var icon = IconRenderer.CreateIcon(px, state, light);
+        _notify.Icon = icon;
+        _current?.Dispose();
+        _current = icon;
     }
 
-    /// <summary>Um aviso do Windows (resultado de um atalho, falha de um comando do menu).</summary>
-    public void Avisar(string texto, bool ok)
+    /// <summary>A Windows notification (the result of a shortcut, a failed menu command).</summary>
+    public void ShowBalloon(string text, bool ok)
     {
-        if (string.IsNullOrWhiteSpace(texto)) return;
-        _icone.ShowBalloonTip(4000, ok ? "Ar-condicionado" : "Ar-condicionado — não deu certo", texto, ok ? ToolTipIcon.None : ToolTipIcon.Warning);
+        if (string.IsNullOrWhiteSpace(text)) return;
+        _notify.ShowBalloonTip(4000, ok ? L.App : $"{L.App} — {L.T("não deu certo", "something went wrong")}", text, ok ? ToolTipIcon.None : ToolTipIcon.Warning);
     }
 
-    // ── O menu ──────────────────────────────────────────────────────────────
+    // ── The menu ────────────────────────────────────────────────────────────
 
-    void MontarMenu(ContextMenuStrip menu)
+    void BuildMenu(ContextMenuStrip menu)
     {
         menu.Items.Clear();
-        menu.Renderer = IconRenderer.BarraClara() ? new ToolStripProfessionalRenderer() : new MenuEscuro();
-        var u = _svc.Unidades;
-        // Os submenus abrem para dentro da tela: com a escala do Windows, o Forms erra o espaço que
-        // sobra na borda e, sozinho, abriria o submenu fora da tela.
-        var tela = Screen.FromPoint(Control.MousePosition).Bounds;
-        var lado = Control.MousePosition.X > tela.Left + tela.Width / 2 ? ToolStripDropDownDirection.Left : ToolStripDropDownDirection.Right;
+        menu.Renderer = IconRenderer.LightTaskbar() ? new ToolStripProfessionalRenderer() : new DarkMenuRenderer();
+        var units = _svc.Units;
+        // Submenus open towards the inside of the screen: with Windows scaling, Forms miscalculates
+        // the space left at the edge and, on its own, would open the submenu off screen.
+        var screen = Screen.FromPoint(Control.MousePosition).Bounds;
+        var side = Control.MousePosition.X > screen.Left + screen.Width / 2 ? ToolStripDropDownDirection.Left : ToolStripDropDownDirection.Right;
 
-        if (!_svc.TemToken)
+        if (!_svc.HasToken)
         {
-            menu.Items.Add(Item("Configurar o token da LG…", () => _abrirPainel(true), negrito: true));
+            menu.Items.Add(Item(L.T("Configurar o token da LG…", "Set up the LG token…"), () => _openPanel(true), bold: true));
             menu.Items.Add(new ToolStripSeparator());
         }
-        else if (u.Count == 0)
+        else if (units.Count == 0)
         {
-            menu.Items.Add(new ToolStripMenuItem(_svc.Lendo ? "Conectando…" : _svc.ErroGeral ?? "Nenhum ar-condicionado") { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem(_svc.IsReading ? L.T("Conectando…", "Connecting…") : _svc.GeneralError ?? L.T("Nenhum ar-condicionado", "No air conditioners")) { Enabled = false });
             menu.Items.Add(new ToolStripSeparator());
         }
 
-        foreach (var un in u)
+        foreach (var unit in units)
         {
-            var e = un.Estado;
-            var titulo = e is null ? $"{un.Aparelho.Nome} — sem resposta"
-                : e.Ligado ? $"{un.Aparelho.Nome} — ligado, {Ar.Graus(e.Alvo)}"
-                : $"{un.Aparelho.Nome} — desligado";
-            var sub = new ToolStripMenuItem(titulo) { DropDownDirection = lado };
-            var id = un.Aparelho.Id;
+            var e = unit.State;
+            var title = e is null ? $"{unit.Device.Name} — {L.T("sem resposta", "not responding")}"
+                : e.On ? $"{unit.Device.Name} — {L.T("ligado", "on")}, {Ac.Degrees(e.Target)}"
+                : $"{unit.Device.Name} — {L.T("desligado", "off")}";
+            var sub = new ToolStripMenuItem(title) { DropDownDirection = side };
+            var id = unit.Device.Id;
             if (e is not null)
             {
-                sub.DropDownItems.Add(Item(e.Ligado ? "Desligar" : "Ligar", () => Executar(e.Ligado ? Acao.Desligar : Acao.Ligar, id), negrito: true));
+                sub.DropDownItems.Add(Item(e.On ? L.T("Desligar", "Turn off") : L.T("Ligar", "Turn on"), () => Run(e.On ? ShortcutAction.TurnOff : ShortcutAction.TurnOn, id), bold: true));
                 sub.DropDownItems.Add(new ToolStripSeparator());
-                var ativa = Ar.CenaAtiva(e);
-                foreach (var (c, a) in new[] { (Cena.Dormir, Acao.Dormir), (Cena.Gelar, Acao.Gelar), (Cena.Eco, Acao.Eco) })
+                var active = Ac.ActiveScene(e, unit.Capabilities);
+                foreach (var (s, a) in new[] { (Scene.Sleep, ShortcutAction.Sleep), (Scene.QuickCool, ShortcutAction.QuickCool), (Scene.Eco, ShortcutAction.Eco) })
                 {
-                    var it = Item($"{Ar.CenaPt(c)}  ({Ar.CenaDica(c)})", () => Executar(a, id));
-                    it.Checked = ativa == c;
+                    var it = Item($"{Ac.SceneName(s)}  ({Ac.SceneHint(s)})", () => Run(a, id));
+                    it.Checked = active == s;
                     sub.DropDownItems.Add(it);
                 }
                 sub.DropDownItems.Add(new ToolStripSeparator());
-                var temp = new ToolStripMenuItem("Temperatura") { Enabled = e.Ligado, DropDownDirection = lado };
+                var temp = new ToolStripMenuItem(L.T("Temperatura", "Temperature")) { Enabled = e.On, DropDownDirection = side };
                 for (var t = 18; t <= 28; t++)
                 {
-                    var graus = (double)t;
-                    var it = Item($"{t} °C", () => Temperatura(id, graus));
-                    it.Checked = e.Alvo == graus;
+                    var degrees = (double)t;
+                    var it = Item($"{t} °C", () => SetTemperature(id, degrees));
+                    it.Checked = e.Target == degrees;
                     temp.DropDownItems.Add(it);
                 }
                 sub.DropDownItems.Add(temp);
             }
             else
             {
-                sub.DropDownItems.Add(new ToolStripMenuItem(un.Erro ?? "Sem resposta") { Enabled = false });
+                sub.DropDownItems.Add(new ToolStripMenuItem(unit.Error ?? L.T("Sem resposta", "Not responding")) { Enabled = false });
             }
             menu.Items.Add(sub);
         }
 
-        if (u.Count > 1)
+        if (units.Count > 1)
         {
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(Item("Ligar todos", () => Executar(Acao.Ligar, null)));
-            menu.Items.Add(Item("Desligar todos", () => Executar(Acao.Desligar, null)));
+            menu.Items.Add(Item(L.T("Ligar todos", "Turn all on"), () => Run(ShortcutAction.TurnOn, null)));
+            menu.Items.Add(Item(L.T("Desligar todos", "Turn all off"), () => Run(ShortcutAction.TurnOff, null)));
         }
-        if (u.Count > 0) menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("Abrir o painel", () => _abrirPainel(false)));
-        menu.Items.Add(Item("Atualizar", () => _ = _svc.AtualizarAsync(listaNova: true)));
+        if (units.Count > 0) menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Item(L.T("Abrir o painel", "Open the panel"), () => _openPanel(false)));
+        menu.Items.Add(Item(L.T("Atualizar", "Refresh"), () => _ = _svc.RefreshAsync(reloadList: true)));
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(Item("Configurações…", () => _abrirPainel(true)));
-        var auto = Item("Iniciar com o Windows", () =>
+        menu.Items.Add(Item(L.T("Configurações…", "Settings…"), () => _openPanel(true)));
+        var auto = Item(L.T("Iniciar com o Windows", "Start with Windows"), () =>
         {
-            try { AutoStart.Ligado = !AutoStart.Ligado; }
-            catch (Exception ex) { Log.Erro("autostart", ex); }
+            try { AutoStart.Enabled = !AutoStart.Enabled; }
+            catch (Exception ex) { Log.Error("autostart", ex); }
         });
-        auto.Checked = AutoStart.Ligado;
+        auto.Checked = AutoStart.Enabled;
         menu.Items.Add(auto);
-        menu.Items.Add(Item("Sair", _sair));
+        menu.Items.Add(Item(L.T("Sair", "Exit"), _exit));
     }
 
-    async void Executar(Acao acao, string? id)
+    async void Run(ShortcutAction action, string? id)
     {
-        var (texto, ok) = await _svc.ExecutarAsync(acao, id);
-        if (!ok) Avisar(texto, ok: false);
+        var (text, ok) = await _svc.RunAsync(action, id);
+        if (!ok) ShowBalloon(text, ok: false);
     }
 
-    async void Temperatura(string id, double graus)
+    async void SetTemperature(string id, double degrees)
     {
         try
         {
-            await _svc.AplicarAsync(id, new Mudanca { Temperatura = graus });
+            await _svc.ApplyAsync(id, new Change { Temperature = degrees });
         }
-        catch (ArException e)
+        catch (AcException e)
         {
-            Avisar(e.Message, ok: false);
+            ShowBalloon(e.Message, ok: false);
         }
     }
 
-    static ToolStripMenuItem Item(string texto, Action acao, bool negrito = false)
+    static ToolStripMenuItem Item(string text, Action action, bool bold = false)
     {
-        var it = new ToolStripMenuItem(texto);
-        if (negrito) it.Font = new Font(it.Font, FontStyle.Bold);
-        it.Click += (_, _) => acao();
+        var it = new ToolStripMenuItem(text);
+        if (bold) it.Font = new Font(it.Font, FontStyle.Bold);
+        it.Click += (_, _) => action();
         return it;
     }
 
     public void Dispose()
     {
-        _svc.Mudou -= Atualizar;
-        _icone.Visible = false;
-        _icone.Dispose();
-        _atual?.Dispose();
+        _svc.Changed -= Refresh;
+        _notify.Visible = false;
+        _notify.Dispose();
+        _current?.Dispose();
     }
 
-    /// <summary>O menu nas cores do painel quando o Windows está no tema escuro.</summary>
-    sealed class MenuEscuro : ToolStripProfessionalRenderer
+    /// <summary>The menu in the panel's colors when Windows uses the dark theme.</summary>
+    sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
     {
-        public MenuEscuro() : base(new Cores()) => RoundedEdges = false;
+        public DarkMenuRenderer() : base(new DarkColors()) => RoundedEdges = false;
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
@@ -209,24 +210,24 @@ public sealed class TrayIcon : IDisposable
         }
     }
 
-    sealed class Cores : ProfessionalColorTable
+    sealed class DarkColors : ProfessionalColorTable
     {
-        static readonly Color Fundo = Color.FromArgb(0x1B, 0x1D, 0x21);
-        static readonly Color Realce = Color.FromArgb(0x2A, 0x2D, 0x33);
-        static readonly Color Linha = Color.FromArgb(0x33, 0x36, 0x3C);
-        public override Color ToolStripDropDownBackground => Fundo;
-        public override Color ImageMarginGradientBegin => Fundo;
-        public override Color ImageMarginGradientMiddle => Fundo;
-        public override Color ImageMarginGradientEnd => Fundo;
-        public override Color MenuBorder => Linha;
-        public override Color MenuItemBorder => Realce;
-        public override Color MenuItemSelected => Realce;
-        public override Color MenuItemSelectedGradientBegin => Realce;
-        public override Color MenuItemSelectedGradientEnd => Realce;
-        public override Color SeparatorDark => Linha;
-        public override Color SeparatorLight => Fundo;
-        public override Color CheckBackground => Fundo;
-        public override Color CheckSelectedBackground => Realce;
-        public override Color CheckPressedBackground => Realce;
+        static readonly Color Background = Color.FromArgb(0x1B, 0x1D, 0x21);
+        static readonly Color Highlight = Color.FromArgb(0x2A, 0x2D, 0x33);
+        static readonly Color Line = Color.FromArgb(0x33, 0x36, 0x3C);
+        public override Color ToolStripDropDownBackground => Background;
+        public override Color ImageMarginGradientBegin => Background;
+        public override Color ImageMarginGradientMiddle => Background;
+        public override Color ImageMarginGradientEnd => Background;
+        public override Color MenuBorder => Line;
+        public override Color MenuItemBorder => Highlight;
+        public override Color MenuItemSelected => Highlight;
+        public override Color MenuItemSelectedGradientBegin => Highlight;
+        public override Color MenuItemSelectedGradientEnd => Highlight;
+        public override Color SeparatorDark => Line;
+        public override Color SeparatorLight => Background;
+        public override Color CheckBackground => Background;
+        public override Color CheckSelectedBackground => Highlight;
+        public override Color CheckPressedBackground => Highlight;
     }
 }

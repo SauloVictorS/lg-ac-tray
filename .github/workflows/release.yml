@@ -1,0 +1,58 @@
+# Builds both executables and publishes them as a GitHub Release when a version tag is pushed:
+#
+#   git tag v0.1.0
+#   git push origin v0.1.0
+#
+# It can also be run by hand from the Actions tab (it then builds the files without publishing a release).
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test -c Release
+
+      - name: Build the executables
+        shell: pwsh
+        run: |
+          $name = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { 'dev' }
+          New-Item -ItemType Directory -Force out | Out-Null
+
+          ./scripts/publish.ps1
+          Copy-Item dist/LgAcTray.exe "out/LgAcTray-$name-win-x64.exe"
+
+          ./scripts/publish.ps1 -SelfContained
+          Copy-Item dist/LgAcTray.exe "out/LgAcTray-$name-win-x64-self-contained.exe"
+
+          Get-ChildItem out | ForEach-Object { '{0}  {1:N1} MB' -f $_.Name, ($_.Length / 1MB) }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LgAcTray
+          path: out/*.exe
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem out/*.exe).FullName `
+            --title "LG AC Tray $env:GITHUB_REF_NAME" `
+            --generate-notes

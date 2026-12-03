@@ -1,7 +1,6 @@
 <Window x:Class="LgAcTray.UI.PanelWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Ar-condicionado"
         WindowStyle="None"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
@@ -16,8 +15,9 @@
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="0" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
 
+    <!-- The texts (title, tooltips, buttons) come from code, in the chosen language (L.T). -->
     <DockPanel Margin="14">
-        <!-- Barra de cima: título, troca de aparelho e botões -->
+        <!-- Top bar: title, device switcher and buttons -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,12" MinWidth="392">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -25,31 +25,31 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <Button x:Name="BtnVoltar" Style="{StaticResource IconButton}" ToolTip="Voltar" Margin="-6,0,2,0" Visibility="Collapsed" />
-                <TextBlock x:Name="Titulo" Text="Ar-condicionado" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button x:Name="BtnBack" Style="{StaticResource IconButton}" Margin="-6,0,2,0" Visibility="Collapsed" />
+                <TextBlock x:Name="TitleText" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
             </StackPanel>
-            <StackPanel x:Name="Troca" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,0" />
+            <StackPanel x:Name="Switcher" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,0" />
             <StackPanel Grid.Column="2" Orientation="Horizontal">
-                <Button x:Name="BtnAtualizar" Style="{StaticResource IconButton}" ToolTip="Atualizar" />
-                <Button x:Name="BtnConfig" Style="{StaticResource IconButton}" ToolTip="Configurações" />
-                <Button x:Name="BtnFechar" Style="{StaticResource IconButton}" ToolTip="Fechar (Esc)" />
+                <Button x:Name="BtnRefresh" Style="{StaticResource IconButton}" />
+                <Button x:Name="BtnSettings" Style="{StaticResource IconButton}" />
+                <Button x:Name="BtnClose" Style="{StaticResource IconButton}" />
             </StackPanel>
         </Grid>
 
-        <!-- Uma mensagem (conectando, falha, nenhum aparelho) -->
-        <StackPanel x:Name="Mensagem" DockPanel.Dock="Top" Width="392" HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,4,0,8">
-            <TextBlock x:Name="MensagemTitulo" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock x:Name="MensagemTexto" FontSize="12" Foreground="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <!-- A message (connecting, failure, no devices) -->
+        <StackPanel x:Name="Message" DockPanel.Dock="Top" Width="392" HorizontalAlignment="Left" Visibility="Collapsed" Margin="0,4,0,8">
+            <TextBlock x:Name="MessageTitle" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock x:Name="MessageText" FontSize="12" Foreground="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,4,0,0" />
             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                <Button x:Name="BtnTentar" Style="{StaticResource Button}" Content="Tentar de novo" Margin="0,0,8,0" />
-                <Button x:Name="BtnAbrirConfig" Style="{StaticResource PrimaryButton}" Content="Abrir configurações" />
+                <Button x:Name="BtnRetry" Style="{StaticResource Button}" Margin="0,0,8,0" />
+                <Button x:Name="BtnOpenSettings" Style="{StaticResource PrimaryButton}" />
             </StackPanel>
         </StackPanel>
 
-        <ScrollViewer x:Name="Rolagem" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <Grid>
-                <StackPanel x:Name="Cartoes" Orientation="Horizontal" />
-                <ContentControl x:Name="Config" Visibility="Collapsed" Focusable="False" />
+                <StackPanel x:Name="Cards" Orientation="Horizontal" />
+                <ContentControl x:Name="SettingsHost" Visibility="Collapsed" Focusable="False" />
             </Grid>
         </ScrollViewer>
     </DockPanel>

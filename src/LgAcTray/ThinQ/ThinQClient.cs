@@ -1,6 +1,7 @@
-// O cliente da API oficial LG ThinQ Connect, com o token pessoal (PAT) do usuário.
-// Três chamadas: GET /devices, GET /devices/{id}/state e POST /devices/{id}/control.
-// Documentação: https://smartsolution.developer.lge.com/en/apiManage/thinq_connect
+// The client for LG's official ThinQ Connect API, with the user's personal access token (PAT).
+// Four calls: GET /devices, GET /devices/{id}/profile, GET /devices/{id}/state and
+// POST /devices/{id}/control.
+// Documentation: https://smartsolution.developer.lge.com/en/apiManage/thinq_connect
 
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -10,109 +11,113 @@ using System.Text.Json.Nodes;
 
 namespace LgAcTray.ThinQ;
 
-public sealed class ThinQClient(Func<string?> token, string clientId, string baseUrl, string pais, HttpClient? http = null)
+public sealed class ThinQClient(Func<string?> token, string clientId, string baseUrl, string country, HttpClient? http = null)
 {
     readonly HttpClient _http = http ?? Http;
 
     /// <summary>
-    /// A chave pública do app que a LG dá a todo cliente do ThinQ Connect (a mesma do SDK oficial
-    /// pythinqconnect, const.py). Não é segredo do usuário.
+    /// The app's public key that LG gives every ThinQ Connect client (the same as in the official
+    /// pythinqconnect SDK, const.py). It is not a user secret.
     /// </summary>
-    const string ChavePublicaLg = "v6GFvkweNo7DK7yD3ylIZ9w52aKBU0eJ7wLXkSR3";
+    const string LgPublicApiKey = "v6GFvkweNo7DK7yD3ylIZ9w52aKBU0eJ7wLXkSR3";
 
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
-    /// <summary>A pausa entre as etapas de uma mudança, para o aparelho trocar de modo.</summary>
-    public TimeSpan PausaEntreEtapas { get; init; } = TimeSpan.FromMilliseconds(2500);
+    /// <summary>The pause between the steps of a change, so the unit can switch modes.</summary>
+    public TimeSpan StepPause { get; init; } = TimeSpan.FromMilliseconds(2500);
 
-    /// <summary>As esperas antes de repetir um comando que o aparelho não aceitou ainda (2208, 2209).</summary>
-    public TimeSpan[] EsperasRepeticao { get; init; } = [TimeSpan.FromMilliseconds(1500), TimeSpan.FromMilliseconds(3000)];
+    /// <summary>The waits before retrying a command the unit hasn't accepted yet (2208, 2209).</summary>
+    public TimeSpan[] RetryDelays { get; init; } = [TimeSpan.FromMilliseconds(1500), TimeSpan.FromMilliseconds(3000)];
 
-    public async Task<List<Aparelho>> ListaAsync(CancellationToken ct = default) =>
-        Ar.Aparelhos(await ChamarAsync("devices", null, ct));
+    public async Task<List<Device>> ListAsync(CancellationToken ct = default) =>
+        Ac.Devices(await CallAsync("devices", null, ct));
 
-    public async Task<Estado> EstadoAsync(Aparelho a, CancellationToken ct = default) =>
-        Ar.LerEstado(await ChamarAsync($"devices/{a.Id}/state", null, ct));
+    public async Task<AcState> StateAsync(Device d, CancellationToken ct = default) =>
+        Ac.ReadState(await CallAsync($"devices/{d.Id}/state", null, ct));
+
+    /// <summary>The unit's profile, as LG sends it (Ac.ReadProfile reads it): what it accepts.</summary>
+    public Task<JsonNode?> ProfileAsync(Device d, CancellationToken ct = default) =>
+        CallAsync($"devices/{d.Id}/profile", null, ct);
 
     /// <summary>
-    /// A mudança em etapas (Ar.Etapas, a partir do estado lido agora): sem "ligar" repetido, e o modo
-    /// antes da temperatura e do vento, com uma pausa para o aparelho trocar de modo.
+    /// The change in steps (Ac.Steps, from the state read right now): no repeated "turn on", and the
+    /// mode before the temperature and the fan speed, with a pause for the unit to switch modes.
     /// </summary>
-    public async Task AplicarAsync(Aparelho a, Mudanca m, CancellationToken ct = default)
+    public async Task ApplyAsync(Device d, Change m, CancellationToken ct = default)
     {
-        bool? ligado = null;
-        if (m.Ligar is not null)
+        bool? on = null;
+        if (m.Power is not null)
         {
-            try { ligado = (await EstadoAsync(a, ct)).Ligado; }
-            catch (ArException) { /* sem o estado, manda como pedido */ }
+            try { on = (await StateAsync(d, ct)).On; }
+            catch (AcException) { /* without the state, send it as requested */ }
         }
-        var etapas = Ar.Etapas(m, ligado);
-        for (var i = 0; i < etapas.Count; i++)
+        var steps = Ac.Steps(m, on);
+        for (var i = 0; i < steps.Count; i++)
         {
-            if (i > 0) await Task.Delay(PausaEntreEtapas, ct);
-            await AplicarEtapaAsync(a, etapas[i], ct);
+            if (i > 0) await Task.Delay(StepPause, ct);
+            await ApplyStepAsync(d, steps[i], ct);
         }
     }
 
     /// <summary>
-    /// Uma etapa num comando só (um apito). Se o aparelho recusar o conjunto (alguns não aceitam
-    /// vários ajustes de uma vez), manda um por um, na ordem segura.
+    /// One step in a single command (one beep). If the unit rejects the set (some don't accept
+    /// several settings at once), sends them one by one, in the safe order.
     /// </summary>
-    async Task AplicarEtapaAsync(Aparelho a, Mudanca m, CancellationToken ct)
+    async Task ApplyStepAsync(Device d, Change m, CancellationToken ct)
     {
-        var partes = Ar.Comandos(m);
-        if (partes.Count == 0) return;
-        if (partes.Count == 1)
+        var parts = Ac.Commands(m);
+        if (parts.Count == 0) return;
+        if (parts.Count == 1)
         {
-            await EnviarAsync(a, partes[0], ct);
+            await SendAsync(d, parts[0], ct);
             return;
         }
         try
         {
-            await EnviarAsync(a, Ar.Junto(partes), ct);
+            await SendAsync(d, Ac.Merge(parts), ct);
         }
-        catch (ArException e) when (!Ar.Passageiro(e.Codigo) && e.Codigo != "")
+        catch (AcException e) when (!Ac.IsTransient(e.Code) && e.Code != "")
         {
-            foreach (var p in partes) await EnviarAsync(a, p, ct);
+            foreach (var p in parts) await SendAsync(d, p, ct);
         }
     }
 
-    /// <summary>Um comando, repetido depois de 1,5 s e 3 s se o aparelho ainda estiver ocupado (2208, 2209).</summary>
-    async Task EnviarAsync(Aparelho a, JsonObject corpo, CancellationToken ct)
+    /// <summary>One command, retried after 1.5 s and 3 s if the unit is still busy (2208, 2209).</summary>
+    async Task SendAsync(Device d, JsonObject body, CancellationToken ct)
     {
-        var caminho = $"devices/{a.Id}/control";
+        var path = $"devices/{d.Id}/control";
         for (var i = 0; ; i++)
         {
             try
             {
-                await ChamarAsync(caminho, corpo, ct);
+                await CallAsync(path, body, ct);
                 return;
             }
-            catch (ArException e) when (Ar.Passageiro(e.Codigo) && i < EsperasRepeticao.Length)
+            catch (AcException e) when (Ac.IsTransient(e.Code) && i < RetryDelays.Length)
             {
-                await Task.Delay(EsperasRepeticao[i], ct);
+                await Task.Delay(RetryDelays[i], ct);
             }
         }
     }
 
-    /// <summary>Uma chamada: GET sem corpo, POST com corpo (controle). Devolve a "response".</summary>
-    async Task<JsonNode?> ChamarAsync(string caminho, JsonObject? corpo, CancellationToken ct)
+    /// <summary>One call: GET without a body, POST with a body (control). Returns the "response".</summary>
+    async Task<JsonNode?> CallAsync(string path, JsonObject? body, CancellationToken ct)
     {
         var tk = token();
         if (string.IsNullOrWhiteSpace(tk))
-            throw new ArException("O token do ThinQ não está salvo: crie em connect-pat.lgthinq.com e salve nas configurações.");
+            throw new AcException(L.T("O token do ThinQ não está salvo: crie em connect-pat.lgthinq.com e salve nas configurações.", "The ThinQ token isn't saved: create one at connect-pat.lgthinq.com and save it in Settings."));
 
-        using var req = new HttpRequestMessage(corpo is null ? HttpMethod.Get : HttpMethod.Post, $"{baseUrl.TrimEnd('/')}/{caminho}");
+        using var req = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, $"{baseUrl.TrimEnd('/')}/{path}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tk);
-        req.Headers.Add("x-country", pais);
+        req.Headers.Add("x-country", country);
         req.Headers.Add("x-message-id", MessageId());
         req.Headers.Add("x-client-id", clientId);
-        req.Headers.Add("x-api-key", ChavePublicaLg);
+        req.Headers.Add("x-api-key", LgPublicApiKey);
         req.Headers.Add("x-service-phase", "OP");
-        if (corpo is not null)
+        if (body is not null)
         {
             req.Headers.Add("x-conditional-control", "true");
-            req.Content = new StringContent(corpo.ToJsonString(), Encoding.UTF8, "application/json");
+            req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         }
 
         HttpResponseMessage resp;
@@ -122,7 +127,7 @@ public sealed class ThinQClient(Func<string?> token, string clientId, string bas
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            throw new ArException("Não consegui falar com a LG ThinQ (sem internet?).");
+            throw new AcException(L.T("Não consegui falar com a LG ThinQ (sem internet?).", "Couldn't reach LG ThinQ (no internet?)."));
         }
         using (resp)
         {
@@ -131,15 +136,15 @@ public sealed class ThinQClient(Func<string?> token, string clientId, string bas
             catch (System.Text.Json.JsonException) { }
             var status = (int)resp.StatusCode;
             if (status is >= 200 and < 300) return v?["response"];
-            var codigo = v?["error"]?["code"] is JsonValue c && c.TryGetValue<string>(out var s) ? s : "";
-            throw new ArException(Ar.ErroDaApi(status, v), codigo);
+            var code = v?["error"]?["code"] is JsonValue c && c.TryGetValue<string>(out var s) ? s : "";
+            throw new AcException(Ac.ApiError(status, v), code);
         }
     }
 
-    /// <summary>O x-message-id: 16 bytes aleatórios em base64url sem "=" (22 caracteres), um por chamada.</summary>
+    /// <summary>The x-message-id: 16 random bytes as base64url without "=" (22 characters), one per call.</summary>
     static string MessageId() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(16)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    /// <summary>Um x-client-id novo (UUID). Guardado uma vez por instalação: a LG bloqueia quem cria clientes demais.</summary>
-    public static string NovoClientId() => Guid.NewGuid().ToString();
+    /// <summary>A new x-client-id (UUID). Stored once per installation: LG blocks those who create too many clients.</summary>
+    public static string NewClientId() => Guid.NewGuid().ToString();
 }

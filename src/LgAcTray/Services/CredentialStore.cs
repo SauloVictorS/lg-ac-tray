@@ -1,5 +1,5 @@
-// O token mora no Gerenciador de Credenciais do Windows (criptografado pelo Windows, por usuário),
-// nunca em arquivo nem em log. Chamadas diretas à advapi32: sem pacote de terceiros.
+// The token lives in the Windows Credential Manager (encrypted by Windows, per user), never in a
+// file or in the log. Direct advapi32 calls: no third-party package.
 
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -87,7 +87,7 @@ public static class CredentialStore
         }
         finally
         {
-            // Apaga a cópia do token da memória não gerenciada antes de liberar.
+            // Wipes the token copy from unmanaged memory before freeing it.
             Marshal.Copy(new byte[bytes.Length], 0, blob, bytes.Length);
             Marshal.FreeHGlobal(blob);
         }

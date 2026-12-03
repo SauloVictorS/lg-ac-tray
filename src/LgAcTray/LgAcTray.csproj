@@ -4,28 +4,29 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
-    <!-- Só o NotifyIcon e o menu da bandeja vêm do Windows Forms. -->
+    <!-- Only the NotifyIcon and the tray menu come from Windows Forms. -->
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <RootNamespace>LgAcTray</RootNamespace>
     <AssemblyName>LgAcTray</AssemblyName>
-    <Product>Ar-condicionado LG</Product>
-    <Description>Controle dos ares-condicionados LG (ThinQ) pela bandeja do Windows.</Description>
+    <Product>LG AC Tray</Product>
+    <Description>Controls LG (ThinQ) air conditioners from the Windows tray.</Description>
     <Version>0.1.0</Version>
-    <!-- O ícone do .exe (no Explorer e nos atalhos) fica de fora por padrão: com ele embutido, o
-         Kaspersky marca o executável como suspeito (VHO:Trojan.Win32.Sdum.gen, heurística da nuvem).
-         O ícone da bandeja é desenhado em código e não depende disto. Para embutir: -p:EmbutirIcone=true -->
-    <ApplicationIcon Condition="Exists('Assets\app.ico') And '$(EmbutirIcone)' == 'true'">Assets\app.ico</ApplicationIcon>
+    <!-- The .exe icon (in Explorer and shortcuts) is left out by default: with it embedded,
+         Kaspersky flags the executable as suspicious (VHO:Trojan.Win32.Sdum.gen, a cloud heuristic).
+         The tray icon is drawn in code and doesn't depend on this. To embed it: -p:EmbedIcon=true -->
+    <ApplicationIcon Condition="Exists('Assets\app.ico') And '$(EmbedIcon)' == 'true'">Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Framework resources (WPF and Windows Forms messages) besides the neutral English ones. -->
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
-    <!-- O DPI fica no app.manifest porque o app é WPF (o aviso é do analisador do Windows Forms). -->
+    <!-- DPI awareness lives in app.manifest because the app is WPF (the warning comes from the Windows Forms analyzer). -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- WPF e Windows Forms juntos: os nomes do Forms e do Drawing não entram em todo arquivo. -->
+    <!-- WPF and Windows Forms together: the Forms and Drawing namespaces aren't imported in every file. -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
   </ItemGroup>

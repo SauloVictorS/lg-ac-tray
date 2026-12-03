@@ -1,5 +1,5 @@
-// Atalhos globais (funcionam com qualquer janela em foco) pelo RegisterHotKey do Windows, numa
-// janela só de mensagens. Formato: "Ctrl+Alt+Shift+Win+Tecla", com a tecla do enum Key do WPF.
+// Global shortcuts (they work whichever window is in focus) through Windows' RegisterHotKey, on a
+// message-only window. Format: "Ctrl+Alt+Shift+Win+Key", with the key from WPF's Key enum.
 
 using System.Runtime.InteropServices;
 using System.Windows.Input;
@@ -18,65 +18,65 @@ public sealed class HotKeys : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
-    readonly HwndSource _janela;
-    readonly Dictionary<int, Atalho> _ativos = [];
-    int _proximo = 1;
+    readonly HwndSource _window;
+    readonly Dictionary<int, Shortcut> _active = [];
+    int _nextId = 1;
 
-    public event Action<Atalho>? Pressionado;
+    public event Action<Shortcut>? Pressed;
 
     public HotKeys()
     {
-        // HWND_MESSAGE (-3): uma janela invisível só para receber o WM_HOTKEY.
-        _janela = new HwndSource(new HwndSourceParameters("LgAcTrayHotKeys") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
-        _janela.AddHook(Hook);
+        // HWND_MESSAGE (-3): an invisible window only to receive WM_HOTKEY.
+        _window = new HwndSource(new HwndSourceParameters("LgAcTrayHotKeys") { ParentWindow = new IntPtr(-3), WindowStyle = 0 });
+        _window.AddHook(Hook);
     }
 
     IntPtr Hook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WmHotkey && _ativos.TryGetValue(wParam.ToInt32(), out var a))
+        if (msg == WmHotkey && _active.TryGetValue(wParam.ToInt32(), out var s))
         {
             handled = true;
-            Pressionado?.Invoke(a);
+            Pressed?.Invoke(s);
         }
         return IntPtr.Zero;
     }
 
-    /// <summary>Troca todos os atalhos. Devolve as frases dos que não puderam ser registrados.</summary>
-    public List<string> Registrar(IEnumerable<Atalho> atalhos)
+    /// <summary>Replaces all shortcuts. Returns the phrases for those that couldn't be registered.</summary>
+    public List<string> Register(IEnumerable<Shortcut> shortcuts)
     {
-        Limpar();
-        var falhas = new List<string>();
-        foreach (var a in atalhos)
+        Clear();
+        var failures = new List<string>();
+        foreach (var s in shortcuts)
         {
-            if (!TryParse(a.Teclas, out var mods, out var key))
+            if (!TryParse(s.Keys, out var mods, out var key))
             {
-                falhas.Add($"\"{a.Teclas}\" não é um atalho válido.");
+                failures.Add(L.T($"\"{s.Keys}\" não é um atalho válido.", $"\"{s.Keys}\" isn't a valid shortcut."));
                 continue;
             }
-            var id = _proximo++;
-            if (RegisterHotKey(_janela.Handle, id, mods | ModNoRepeat, (uint)KeyInterop.VirtualKeyFromKey(key)))
-                _ativos[id] = a;
+            var id = _nextId++;
+            if (RegisterHotKey(_window.Handle, id, mods | ModNoRepeat, (uint)KeyInterop.VirtualKeyFromKey(key)))
+                _active[id] = s;
             else
-                falhas.Add($"{Exibir(a.Teclas)} já é usado por outro programa.");
+                failures.Add(L.T($"{Display(s.Keys)} já é usado por outro programa.", $"{Display(s.Keys)} is already used by another program."));
         }
-        return falhas;
+        return failures;
     }
 
-    void Limpar()
+    void Clear()
     {
-        foreach (var id in _ativos.Keys) UnregisterHotKey(_janela.Handle, id);
-        _ativos.Clear();
+        foreach (var id in _active.Keys) UnregisterHotKey(_window.Handle, id);
+        _active.Clear();
     }
 
-    /// <summary>"Ctrl+Alt+A" → modificadores e tecla. Precisa de ao menos um modificador.</summary>
-    public static bool TryParse(string? texto, out uint mods, out Key key)
+    /// <summary>"Ctrl+Alt+A" → modifiers and key. Needs at least one modifier.</summary>
+    public static bool TryParse(string? text, out uint mods, out Key key)
     {
         mods = 0;
         key = Key.None;
-        if (string.IsNullOrWhiteSpace(texto)) return false;
-        foreach (var parte in texto.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        foreach (var part in text.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            switch (parte.ToLowerInvariant())
+            switch (part.ToLowerInvariant())
             {
                 case "ctrl" or "control": mods |= ModControl; break;
                 case "alt": mods |= ModAlt; break;
@@ -84,16 +84,16 @@ public sealed class HotKeys : IDisposable
                 case "win" or "windows": mods |= ModWin; break;
                 default:
                     if (key != Key.None) return false;
-                    var nome = parte.Length == 1 && char.IsDigit(parte[0]) ? "D" + parte : parte;
-                    if (!Enum.TryParse(nome, ignoreCase: true, out key) || key == Key.None) return false;
+                    var name = part.Length == 1 && char.IsDigit(part[0]) ? "D" + part : part;
+                    if (!Enum.TryParse(name, ignoreCase: true, out key) || key == Key.None) return false;
                     break;
             }
         }
         return mods != 0 && key != Key.None;
     }
 
-    /// <summary>A tecla de um KeyDown como texto de atalho ("Ctrl+Alt+A"), ou nulo se só há modificadores.</summary>
-    public static string? DeTeclas(ModifierKeys mods, Key key)
+    /// <summary>The key of a KeyDown as shortcut text ("Ctrl+Alt+A"), or null if there are only modifiers.</summary>
+    public static string? FromKeys(ModifierKeys mods, Key key)
     {
         if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift
             or Key.LWin or Key.RWin or Key.System or Key.None) return null;
@@ -108,11 +108,11 @@ public sealed class HotKeys : IDisposable
     }
 
     /// <summary>"Ctrl+Alt+A" → "Ctrl + Alt + A".</summary>
-    public static string Exibir(string teclas) => string.Join(" + ", teclas.Split('+', StringSplitOptions.TrimEntries));
+    public static string Display(string keys) => string.Join(" + ", keys.Split('+', StringSplitOptions.TrimEntries));
 
     public void Dispose()
     {
-        Limpar();
-        _janela.Dispose();
+        Clear();
+        _window.Dispose();
     }
 }

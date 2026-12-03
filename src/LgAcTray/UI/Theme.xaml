@@ -1,9 +1,9 @@
-<!-- O tema escuro do painel. Cada função tem a sua cor (ArCores em UnitCard.cs), passada aos
-     controles pelo Tag: o fundo do botão ganha um tom dela e a borda e o texto ficam nela. -->
+<!-- The panel's dark theme. Each function has its own color (AcColors in Ui.cs), passed to the
+     controls through Tag: the button background gets a tint of it and the border and text use it. -->
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- ── Cores ──────────────────────────────────────────────────────────── -->
+    <!-- ── Colors ─────────────────────────────────────────────────────────── -->
     <SolidColorBrush x:Key="Bg" Color="#0B0C0E" />
     <SolidColorBrush x:Key="Card" Color="#141518" />
     <SolidColorBrush x:Key="Card2" Color="#1B1D21" />
@@ -28,7 +28,7 @@
         <Setter Property="Foreground" Value="{StaticResource Dim}" />
     </Style>
 
-    <!-- ── Dica ───────────────────────────────────────────────────────────── -->
+    <!-- ── Tooltip ────────────────────────────────────────────────────────── -->
     <Style TargetType="ToolTip">
         <Setter Property="Background" Value="{StaticResource Card3}" />
         <Setter Property="Foreground" Value="{StaticResource Ink}" />
@@ -46,7 +46,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Foco do teclado: um anel claro em volta ───────────────────────────── -->
+    <!-- ── Keyboard focus: a light ring around ───────────────────────────────── -->
     <Style x:Key="Focus">
         <Setter Property="Control.Template">
             <Setter.Value>
@@ -57,7 +57,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Botão de ícone (atualizar, configurações, fechar, − e +) ─────────────── -->
+    <!-- ── Icon button (refresh, settings, close, − and +) ─────────────────────── -->
     <Style x:Key="IconButton" TargetType="Button">
         <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="32" />
@@ -114,7 +114,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Botões de texto ──────────────────────────────────────────────────── -->
+    <!-- ── Text buttons ─────────────────────────────────────────────────────── -->
     <Style x:Key="Button" TargetType="Button">
         <Setter Property="Height" Value="32" />
         <Setter Property="Padding" Value="14,0" />
@@ -171,7 +171,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Escolha (modo, vento, troca de aparelho): uma de várias ──────────────── -->
+    <!-- ── Choice (mode, fan speed, device switcher): one of several ───────────── -->
     <Style x:Key="Seg" TargetType="ToggleButton">
         <Setter Property="Height" Value="34" />
         <Setter Property="Padding" Value="10,0" />
@@ -208,7 +208,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Chip (desligar sozinho, cenas) ─────────────────────────────────────── -->
+    <!-- ── Chip (turn off after, scenes) ────────────────────────────────────────── -->
     <Style x:Key="Chip" TargetType="ToggleButton" BasedOn="{StaticResource Seg}">
         <Setter Property="Height" Value="30" />
         <Setter Property="Padding" Value="11,0" />
@@ -241,7 +241,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Bloco liga/desliga (aleta, luz do visor) ─────────────────────────────── -->
+    <!-- ── On/off tile (swing, display light) ──────────────────────────────────── -->
     <Style x:Key="Tile" TargetType="ToggleButton" BasedOn="{StaticResource Seg}">
         <Setter Property="Height" Value="54" />
         <Setter Property="Padding" Value="12,0" />
@@ -274,7 +274,7 @@
         </Setter>
     </Style>
 
-    <!-- ── O botão de ligar: anel verde e brilho quando ligado ─────────────────── -->
+    <!-- ── The power button: green ring and glow when on ───────────────────────── -->
     <Style x:Key="Power" TargetType="ToggleButton">
         <Setter Property="Width" Value="54" />
         <Setter Property="Height" Value="54" />
@@ -311,7 +311,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Régua com a cor da função preenchendo até o valor ─────────────────────── -->
+    <!-- ── Slider with the function color filling up to the value ───────────────── -->
     <Style x:Key="SliderPart" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -367,7 +367,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Campos de texto ──────────────────────────────────────────────────── -->
+    <!-- ── Text fields ──────────────────────────────────────────────────────── -->
     <ControlTemplate x:Key="FieldTemplate" TargetType="Control">
         <Border x:Name="b" CornerRadius="9" Background="{StaticResource Card2}" BorderBrush="{StaticResource Line}" BorderThickness="1" Padding="9,0">
             <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
@@ -400,7 +400,7 @@
         <Setter Property="Template" Value="{StaticResource FieldTemplate}" />
     </Style>
 
-    <!-- ── Lista suspensa ───────────────────────────────────────────────────── -->
+    <!-- ── Drop-down list ───────────────────────────────────────────────────── -->
     <Style TargetType="ComboBoxItem">
         <Setter Property="Foreground" Value="{StaticResource Ink}" />
         <Setter Property="FontSize" Value="12" />
@@ -471,7 +471,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Interruptor (CheckBox) ───────────────────────────────────────────── -->
+    <!-- ── Switch (CheckBox) ───────────────────────────────────────────────── -->
     <Style x:Key="Switch" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{StaticResource Ink}" />
         <Setter Property="FontSize" Value="12" />
@@ -503,7 +503,7 @@
         </Setter>
     </Style>
 
-    <!-- ── Barra de rolagem fina ────────────────────────────────────────────── -->
+    <!-- ── Thin scroll bar ──────────────────────────────────────────────────── -->
     <Style TargetType="ScrollBar">
         <Setter Property="Width" Value="8" />
         <Setter Property="MinWidth" Value="8" />

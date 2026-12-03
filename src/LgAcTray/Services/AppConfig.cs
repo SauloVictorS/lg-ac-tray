@@ -1,86 +1,170 @@
-// As configurações em %APPDATA%\LgAcTray\config.json: o client id da instalação, os atalhos e
-// a região da conta. Nada de segredo aqui (o token fica no Gerenciador de Credenciais).
+// The settings in %APPDATA%\LgAcTray\config.json: the installation's client id, the shortcuts, the
+// account region and the language. Nothing secret here (the token lives in the Credential Manager).
+// Files written by older versions (with Portuguese keys) are migrated when loaded.
 
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using LgAcTray.ThinQ;
 
 namespace LgAcTray.Services;
 
-/// <summary>O que um atalho (ou item de menu) faz.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<Acao>))]
-public enum Acao
+/// <summary>What a shortcut (or menu item) does.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ShortcutAction>))]
+public enum ShortcutAction
 {
-    Painel,
-    Alternar,
-    Ligar,
-    Desligar,
-    Dormir,
-    Gelar,
+    Panel,
+    Toggle,
+    TurnOn,
+    TurnOff,
+    Sleep,
+    QuickCool,
     Eco,
-    Mais,
-    Menos,
+    TempUp,
+    TempDown,
 }
 
-public sealed class Atalho
+public sealed class Shortcut
 {
-    /// <summary>As teclas, como "Ctrl+Alt+A" (nomes do enum System.Windows.Input.Key).</summary>
-    public string Teclas { get; set; } = "";
-    public Acao Acao { get; set; }
-    /// <summary>O id ou o nome do aparelho; vazio = todos.</summary>
-    public string? Aparelho { get; set; }
+    /// <summary>The keys, like "Ctrl+Alt+A" (names from the System.Windows.Input.Key enum).</summary>
+    public string Keys { get; set; } = "";
+    public ShortcutAction Action { get; set; }
+    /// <summary>The device id or name; empty = all.</summary>
+    public string? Device { get; set; }
 }
 
 public sealed class AppConfig
 {
+    /// <summary>The Focus value that shows every card side by side.</summary>
+    public const string AllDevices = "all";
+
     public string ClientId { get; set; } = "";
-    /// <summary>Região da conta ThinQ: AIC (Américas), EIC (Europa), KIC (Ásia).</summary>
+    /// <summary>ThinQ account region: AIC (Americas), EIC (Europe), KIC (Asia).</summary>
     public string BaseUrl { get; set; } = "https://api-aic.lgthinq.com";
-    public string Pais { get; set; } = "BR";
-    /// <summary>De quanto em quanto tempo o estado é lido em segundo plano.</summary>
-    public int IntervaloSegundos { get; set; } = 120;
-    /// <summary>O aparelho que o painel mostra ("todos" mostra os cartões lado a lado).</summary>
-    public string Foco { get; set; } = "todos";
-    public List<Atalho> Atalhos { get; set; } =
+    public string Country { get; set; } = "BR";
+    /// <summary>How often the state is read in the background.</summary>
+    public int RefreshIntervalSeconds { get; set; } = 120;
+    /// <summary>The device the panel shows (AllDevices shows the cards side by side).</summary>
+    public string Focus { get; set; } = AllDevices;
+    /// <summary>The UI language: "auto" (the Windows one), "pt" or "en".</summary>
+    public string Language { get; set; } = "auto";
+    public List<Shortcut> Shortcuts { get; set; } =
     [
-        new() { Teclas = "Ctrl+Alt+A", Acao = Acao.Painel },
-        new() { Teclas = "Ctrl+Alt+Shift+A", Acao = Acao.Desligar },
+        new() { Keys = "Ctrl+Alt+A", Action = ShortcutAction.Panel },
+        new() { Keys = "Ctrl+Alt+Shift+A", Action = ShortcutAction.TurnOff },
     ];
 
     static readonly JsonSerializerOptions Opts = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    public static string Pasta =>
+    public static string Folder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LgAcTray");
 
-    static string Arquivo => Path.Combine(Pasta, "config.json");
+    static string FilePath => Path.Combine(Folder, "config.json");
 
-    public static AppConfig Carregar()
+    public static AppConfig Load()
     {
         AppConfig c;
+        var migrated = false;
         try
         {
-            c = File.Exists(Arquivo) ? JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(Arquivo), Opts) ?? new() : new();
+            c = File.Exists(FilePath) ? Parse(File.ReadAllText(FilePath), out migrated) : new();
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {
-            Log.Erro("config.json ilegível; usando o padrão", e);
+            Log.Error("config.json unreadable; using the defaults", e);
             c = new();
         }
         if (string.IsNullOrWhiteSpace(c.ClientId))
         {
-            c.ClientId = ThinQClient.NovoClientId();
-            c.Salvar();
+            c.ClientId = ThinQClient.NewClientId();
+            migrated = true;
         }
-        c.IntervaloSegundos = Math.Clamp(c.IntervaloSegundos, 30, 3600);
+        if (migrated) c.Save();
+        c.RefreshIntervalSeconds = Math.Clamp(c.RefreshIntervalSeconds, 30, 3600);
         return c;
     }
 
-    public void Salvar()
+    /// <summary>Reads the file's text, migrating the keys of older versions (migrated says so).</summary>
+    internal static AppConfig Parse(string json, out bool migrated)
     {
-        Directory.CreateDirectory(Pasta);
-        var tmp = Arquivo + ".tmp";
+        migrated = false;
+        if (JsonNode.Parse(json) is not JsonObject o) return new();
+        migrated = MigrateLegacy(o);
+        return o.Deserialize<AppConfig>(Opts) ?? new();
+    }
+
+    // Older versions wrote the keys and the shortcut actions in Portuguese.
+    static readonly Dictionary<string, string> LegacyKeys = new()
+    {
+        ["pais"] = "country",
+        ["intervaloSegundos"] = "refreshIntervalSeconds",
+        ["foco"] = "focus",
+        ["idioma"] = "language",
+        ["atalhos"] = "shortcuts",
+    };
+
+    static readonly Dictionary<string, string> LegacyShortcutKeys = new()
+    {
+        ["teclas"] = "keys",
+        ["acao"] = "action",
+        ["aparelho"] = "device",
+    };
+
+    static readonly Dictionary<string, ShortcutAction> LegacyActions = new()
+    {
+        ["Painel"] = ShortcutAction.Panel,
+        ["Alternar"] = ShortcutAction.Toggle,
+        ["Ligar"] = ShortcutAction.TurnOn,
+        ["Desligar"] = ShortcutAction.TurnOff,
+        ["Dormir"] = ShortcutAction.Sleep,
+        ["Gelar"] = ShortcutAction.QuickCool,
+        ["Eco"] = ShortcutAction.Eco,
+        ["Mais"] = ShortcutAction.TempUp,
+        ["Menos"] = ShortcutAction.TempDown,
+    };
+
+    static bool MigrateLegacy(JsonObject o)
+    {
+        var changed = Rename(o, LegacyKeys);
+        if (o["focus"] is JsonValue f && f.TryGetValue<string>(out var focus) && focus == "todos")
+        {
+            o["focus"] = AllDevices;
+            changed = true;
+        }
+        if (o["shortcuts"] is JsonArray list)
+        {
+            foreach (var s in list.OfType<JsonObject>())
+            {
+                changed |= Rename(s, LegacyShortcutKeys);
+                if (s["action"] is JsonValue a && a.TryGetValue<string>(out var action) && LegacyActions.TryGetValue(action, out var now) && now.ToString() != action)
+                {
+                    s["action"] = now.ToString();
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    static bool Rename(JsonObject o, Dictionary<string, string> keys)
+    {
+        var changed = false;
+        foreach (var (old, now) in keys)
+        {
+            if (!o.TryGetPropertyValue(old, out var value)) continue;
+            o.Remove(old);
+            if (!o.ContainsKey(now)) o[now] = value;
+            changed = true;
+        }
+        return changed;
+    }
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Folder);
+        var tmp = FilePath + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(this, Opts));
-        File.Move(tmp, Arquivo, overwrite: true);
+        File.Move(tmp, FilePath, overwrite: true);
     }
 }

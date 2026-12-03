@@ -1,111 +1,151 @@
-# Ar-condicionado LG na bandeja do Windows
+# LG air conditioners in the Windows tray
 
-Um app pequeno para controlar os ares-condicionados LG (ThinQ) pela bandeja do Windows: ligar, desligar, temperatura, modo, vento, aleta, luz do visor, desligar sozinho e cenas. Usa a **API oficial LG ThinQ Connect** com o seu token pessoal.
+A small app to control LG (ThinQ) air conditioners from the Windows tray: power, temperature, mode, fan speed, swing, display light, turn off after a while, and scenes. It uses the **official LG ThinQ Connect API** with your personal access token.
 
-- **Clique no ícone:** abre o painel ao lado do relógio, com um cartão por aparelho.
-- **Botão direito:** menu rápido. Ligar e desligar cada aparelho, cenas, temperatura, ligar ou desligar todos.
-- **Atalhos de teclado globais**, configuráveis. Por padrão: `Ctrl+Alt+A` abre o painel e `Ctrl+Alt+Shift+A` desliga todos.
-- **O ícone mostra o estado:**
-  - círculo azul: algum ar ligado;
-  - só o floco: todos desligados;
-  - ponto âmbar: falta o token, sem rede ou aparelho com falha.
-- **A dica do ícone** (passar o mouse por cima) mostra cada aparelho, a temperatura e o ambiente.
+![The panel next to the tray, with two units side by side](docs/screenshots/panel.png)
 
-C# / WPF, .NET 10, sem pacotes de terceiros no app (só o xUnit nos testes).
+<details>
+<summary>Settings</summary>
 
-## Requisitos
+![Settings: token, account region, language and keyboard shortcuts](docs/screenshots/settings.png)
 
-- Windows 10 ou 11.
-- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) para o `.exe` pequeno. O `.exe` autocontido não precisa dele.
-- Para compilar: .NET 10 SDK. Visual Studio 2026 ou `dotnet` na linha de comando.
-- Os aparelhos cadastrados no app LG ThinQ, com o controle remoto ligado.
+</details>
 
-## Primeiro uso
+<sub>Screenshots taken in demo mode (`LgAcTray.exe --demo --lang en`), with two made-up units.</sub>
 
-1. Entre em <https://connect-pat.lgthinq.com> com a mesma conta LG do app ThinQ.
-2. Crie um token (PAT). Marque as permissões de listar os aparelhos, ver o estado e controlar.
-3. Abra o app. Sem token, ele abre direto nas configurações. Cole o token e clique em **Testar e salvar**. O app testa o token com a LG antes de salvar e mostra os ares que achou.
+- **Click the icon:** opens the panel next to the clock, with one card per unit.
+- **Right click:** quick menu. Turn each unit on and off, scenes, temperature, turn all on or off.
+- **Global keyboard shortcuts**, configurable. By default `Ctrl+Alt+A` opens the panel and `Ctrl+Alt+Shift+A` turns all units off.
+- **The icon shows the state:**
+  - blue circle: some unit is on;
+  - just the snowflake: all off;
+  - amber dot: the token is missing, there is no network, or a unit reports a fault.
+- **The icon tooltip** (hover over it) shows each unit, its target temperature and the room temperature.
+- **Portuguese and English.** By default it follows the Windows language (Portuguese if Windows is in Portuguese, English otherwise). You can pin it in Settings → General → **Idioma / Language**; the change applies right away.
 
-O token fica no **Gerenciador de Credenciais do Windows**, com o nome `LgAcTray:lg-thinq-token`, nunca em arquivo.
+C# / WPF, .NET 10, no third-party packages in the app (only xUnit in the tests).
 
-A região padrão é **Américas (AIC)** e o país **BR**. Para uma conta de outro país, mude em Configurações → Região da conta.
+## Download
 
-### Experimentar sem token
+Get the latest `.exe` from the [Releases page](https://github.com/SauloVictorS/lg-ac-tray/releases/latest):
+
+| File | Size | Needs |
+|---|---|---|
+| `LgAcTray-<version>-win-x64.exe` | ~0.3 MB | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| `LgAcTray-<version>-win-x64-self-contained.exe` | ~70 MB | nothing |
+
+The executable isn't signed, so Windows SmartScreen may warn the first time (**More info → Run anyway**). See also [Antivirus](#antivirus-kaspersky).
+
+## Requirements
+
+- Windows 10 or 11.
+- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) for the small `.exe`. The self-contained `.exe` doesn't need it.
+- To build: .NET 10 SDK. Visual Studio 2026 or `dotnet` on the command line.
+- The units registered in the LG ThinQ app, with remote control enabled.
+
+## First run
+
+1. Sign in at <https://connect-pat.lgthinq.com> with the same LG account as the ThinQ app.
+2. Create a token (PAT). Tick the permissions to list devices, read their state and control them.
+3. Open the app. Without a token, it opens straight into Settings. Paste the token and click **Test and save**. The app tests the token with LG before saving it and shows the units it found.
+
+The token is kept in the **Windows Credential Manager**, under the name `LgAcTray:lg-thinq-token`, never in a file.
+
+The default region is **Americas (AIC)** and the country **BR**. For an account from another country, change it in Settings → Account region.
+
+### Trying it without a token
 
 ```
 LgAcTray.exe --demo
 ```
 
-Abre o painel com dois aparelhos inventados (uma API de mentira dentro do próprio app, em `ThinQ/DemoApi.cs`). Nada sai da máquina e nenhum ar de verdade é tocado. Dá para rodar ao lado do app normal.
+Opens the panel with two made-up units (a fake API inside the app itself, in `ThinQ/DemoApi.cs`). Nothing leaves the machine and no real air conditioner is touched. It can run alongside the normal app.
 
-## Compilar, testar e gerar o executável
+To see it in another language for that run only, without changing the settings: `LgAcTray.exe --demo --lang en` (or `pt`).
+
+### Command line
+
+| Argument | What it does |
+|---|---|
+| `--demo` | Fake units (see above). |
+| `--open` | Opens the panel at startup. |
+| `--lang pt\|en` | The UI language for this run only. |
+| `--make-icon <path>` | Writes the app's `.ico` and exits (used by `scripts/make-icon.ps1`). |
+| `--tray` | What "Start with Windows" passes; starts in the tray (the default anyway). |
+
+## Build, test and publish
 
 ```powershell
-dotnet build                     # compila a solução (LgAcTray.slnx)
-dotnet test                      # 55 testes, sem rede e sem aparelho
-.\scripts\publicar.ps1           # dist\LgAcTray.exe (~0,3 MB, usa o .NET instalado)
-.\scripts\publicar.ps1 -Autocontido   # dist\LgAcTray.exe (~70 MB, roda sem o .NET)
+dotnet build                            # builds the solution (LgAcTray.slnx)
+dotnet test                             # 78 tests, no network and no device
+.\scripts\publish.ps1                   # dist\LgAcTray.exe (~0.3 MB, uses the installed .NET)
+.\scripts\publish.ps1 -SelfContained    # dist\LgAcTray.exe (~70 MB, runs without .NET)
 ```
 
-No Visual Studio, abra `LgAcTray.slnx`. Para rodar em modo demonstração, coloque `--demo` nos argumentos de linha de comando do projeto.
+To publish a release, push a version tag (`git tag v0.1.0`, then `git push origin v0.1.0`). The `Release` workflow in `.github/workflows/release.yml` runs the tests, builds both executables and attaches them to a new GitHub Release.
 
-Para iniciar com o Windows: menu do ícone → **Iniciar com o Windows**. O app grava uma entrada em `HKCU\...\Run` apontando para o `.exe` de onde ele está rodando. Por isso, ponha o `.exe` numa pasta fixa antes de ligar essa opção, por exemplo `%LOCALAPPDATA%\Programs\LgAcTray`.
+In Visual Studio, open `LgAcTray.slnx`. To run in demo mode, put `--demo` in the project's command-line arguments.
 
-### Antivírus (Kaspersky)
+To start with Windows: icon menu → **Start with Windows**. The app writes an entry to `HKCU\...\Run` pointing to the `.exe` it is running from. So put the `.exe` in a fixed folder before turning this on, for example `%LOCALAPPDATA%\Programs\LgAcTray`.
 
-Com o ícone embutido no `.exe`, o Kaspersky marcou o executável como `VHO:Trojan.Win32.Sdum.gen`. Essa é uma detecção heurística na nuvem, comum em executáveis novos e sem assinatura digital. Sem o ícone embutido, ele não reclamou.
+### Antivirus (Kaspersky)
 
-Por isso o ícone fica fora do `.exe` por padrão. O ícone da bandeja é desenhado em código e não muda. Se quiser o ícone no Explorer, use `.\scripts\publicar.ps1 -EmbutirIcone` e adicione uma exclusão no antivírus. A solução definitiva seria assinar o executável.
+With the icon embedded in the `.exe`, Kaspersky flagged the executable as `VHO:Trojan.Win32.Sdum.gen`. That is a cloud heuristic detection, common for new, unsigned executables. Without the embedded icon, it didn't complain.
 
-## Estrutura
+That's why the icon is left out of the `.exe` by default. The tray icon is drawn in code and doesn't change. If you want the icon in Explorer, use `.\scripts\publish.ps1 -EmbedIcon` and add an antivirus exclusion. The definitive fix would be to sign the executable.
+
+## Structure
 
 ```
 src/LgAcTray/
-  ThinQ/Ar.cs              a lógica pura: estado, comandos, etapas, cenas, frases (sem rede)
-  ThinQ/ThinQClient.cs     o cliente HTTP da API ThinQ Connect
-  ThinQ/DemoApi.cs         a API de mentira do --demo
-  Services/AcService.cs    o estado dos aparelhos; executa as ações do painel, do menu e dos atalhos
-  Services/HotKeys.cs      atalhos globais (RegisterHotKey)
-  Services/CredentialStore.cs   o token no Gerenciador de Credenciais
-  Services/AppConfig.cs    %APPDATA%\LgAcTray\config.json (atalhos, região, client id)
-  Services/AutoStart.cs    iniciar com o Windows
-  UI/PanelWindow.xaml(.cs) o painel perto da bandeja
-  UI/UnitCard.cs           o cartão de cada aparelho
-  UI/SettingsView.cs       as configurações
-  UI/TrayIcon.cs           o ícone, a dica e o menu da bandeja
-  UI/Theme.xaml            cores e estilos
-tests/LgAcTray.Tests/      xUnit: a lógica e o cliente HTTP contra uma API falsa
+  ThinQ/Ac.cs              the pure logic: state, commands, steps, scenes, phrases (no network)
+  ThinQ/ThinQClient.cs     the HTTP client for the ThinQ Connect API
+  ThinQ/DemoApi.cs         the fake API behind --demo
+  Services/AcService.cs    the units' state; runs the actions from the panel, the menu and the shortcuts
+  Services/HotKeys.cs      global shortcuts (RegisterHotKey)
+  Services/CredentialStore.cs   the token in the Credential Manager
+  Services/AppConfig.cs    %APPDATA%\LgAcTray\config.json (shortcuts, region, language, client id)
+  Localization.cs          Portuguese and English: L.T("texto", "text") wherever text is shown
+  UI/PanelWindow.xaml(.cs) the panel near the tray
+  UI/UnitCard.cs           the card of each unit
+  UI/SettingsView.cs       the settings
+  UI/TrayIcon.cs           the icon, the tooltip and the tray menu
+  UI/Theme.xaml            colors and styles
+scripts/
+  publish.ps1              builds dist\LgAcTray.exe
+  make-icon.ps1            regenerates Assets\app.ico from the code drawing
+tests/LgAcTray.Tests/      xUnit: the logic, the configuration and the HTTP client against a fake API
 ```
 
-## Como funciona a conversa com a LG
+## How the conversation with LG works
 
-São três chamadas:
-- `GET /devices` lista os aparelhos;
-- `GET /devices/{id}/state` lê o estado;
-- `POST /devices/{id}/control` manda o comando.
+There are three calls:
+- `GET /devices` lists the devices;
+- `GET /devices/{id}/state` reads the state;
+- `POST /devices/{id}/control` sends the command.
 
-Os cabeçalhos são o token (`Bearer`), `x-country`, `x-client-id` (um por instalação, guardado no `config.json`), `x-message-id` (um por chamada), `x-api-key` (a chave pública do SDK oficial da LG) e `x-service-phase: OP`.
+The headers are the token (`Bearer`), `x-country`, `x-client-id` (one per installation, stored in `config.json`), `x-message-id` (one per call), `x-api-key` (the public key from LG's official SDK) and `x-service-phase: OP`.
 
-O que o código já trata, conforme o projeto de origem:
-- **Um apito só:** várias mudanças vão num corpo só, porque o aparelho apita a cada comando. Se o aparelho recusar o conjunto, elas vão uma por uma.
-- **Ligar quem já está ligado** (ou desligar quem já está desligado) faz a LG recusar o comando inteiro (erro 2302). O app lê o estado antes e tira essa parte.
-- **Trocar de modo** faz o aparelho voltar à temperatura e ao vento guardados daquele modo. O modo vai primeiro, sozinho; depois de uma pausa de 2,5 s vai a temperatura, e o vento vai numa etapa própria.
-- **Erros 2208 e 2209** (aparelho ocupado) são repetidos depois de 1,5 s e 3 s.
+What the code already handles, following the original project:
+- **A single beep:** several changes go in a single body, because the unit beeps on every command. If the unit rejects the set, they go one by one.
+- **Turning on a unit that is already on** (or off one that is already off) makes LG reject the whole command (error 2302). The app reads the state first and drops that part.
+- **Changing the mode** makes the unit go back to the temperature and fan speed stored for that mode. The mode goes first, on its own; after a 2.5 s pause the temperature goes, and the fan speed goes in a step of its own.
+- **Errors 2208 and 2209** (unit busy) are retried after 1.5 s and 3 s.
 
-Esses comportamentos vieram do projeto de origem e foram testados pelo autor dele, nos aparelhos dele (modelo RAC_0B0001_WW). **Ainda não foram testados nos seus aparelhos.** Os testes deste repositório só conferem a lógica, contra uma API falsa.
+These behaviors came from the original project and were tested by its author, on their units (model RAC_0B0001_WW). **They haven't been tested on your units yet.** This repository's tests only check the logic, against a fake API.
 
-Na primeira vez com o seu token, vale testar comando por comando: ligar, temperatura, modo, vento, aleta, luz, desligar sozinho, cenas e desligar. Acompanhe pelo log. Se algo não pegar, o log mostra o que foi mandado e o erro da LG.
+The first time with your token, it's worth testing command by command: power, temperature, mode, fan speed, swing, light, turn off after, scenes and power off. Follow along in the log. If something doesn't take, the log shows what was sent and LG's error.
 
-## Arquivos e privacidade
+## Files and privacy
 
-- `%APPDATA%\LgAcTray\config.json`: atalhos, região, aparelho em foco e client id. Nada secreto.
-- `%APPDATA%\LgAcTray\log.txt`: o que foi mandado a cada aparelho e os erros. Nunca contém o token. Fica limitado a ~256 KB.
-- O app só fala com a API da LG (`api-*.lgthinq.com`). Sem telemetria.
+- `%APPDATA%\LgAcTray\config.json`: shortcuts, region, language, focused unit and client id. Nothing secret. Files from older versions (with Portuguese keys) are migrated automatically on startup.
+- `%APPDATA%\LgAcTray\log.txt`: what was sent to each unit and the errors. Never contains the token. Capped at ~256 KB.
+- The app only talks to LG's API (`api-*.lgthinq.com`). No telemetry.
 
-Memória medida neste PC: com o painel aberto, ~150 MB de working set; escondido, na bandeja, ~10–15 MB (o app devolve a memória da tela ao esconder o painel). CPU parada entre as leituras, que acontecem a cada 2 minutos.
+Memory measured on this PC: with the panel open, ~150 MB working set; hidden, in the tray, ~10–15 MB (the app gives back the UI's memory when the panel is hidden). Idle CPU between reads, which happen every 2 minutes.
 
-## Créditos
+## Credits
 
-A lógica de `ThinQ/Ar.cs` e `ThinQ/ThinQClient.cs` e o desenho da tela foram portados para C# a partir do módulo de ar-condicionado do Orion Notch, um fork do Coucou, de Louis Raillé (licença MIT, © 2026 Louis Raillé). O módulo original, por sua vez, aprendeu o comportamento da API com o lg-ac-desktop, de gabrielcs-aero (MIT).
+The logic in `ThinQ/Ac.cs` and `ThinQ/ThinQClient.cs` and the UI design were ported to C# from the air conditioner module of Orion Notch, a fork of Coucou by Louis Raillé (MIT license, © 2026 Louis Raillé). The original module, in turn, learned the API's behavior from lg-ac-desktop by gabrielcs-aero (MIT).
 
-A chave pública `x-api-key` é a do SDK oficial da LG (pythinqconnect). Ela é a mesma para todos os clientes e não é segredo.
+The `x-api-key` public key is the one from LG's official SDK (pythinqconnect). It is the same for every client and is not a secret.

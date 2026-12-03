@@ -1,5 +1,5 @@
-// O painel: abre perto do ícone da bandeja (ou no canto da tela, por atalho), mostra um cartão por
-// aparelho e as configurações, e some quando perde o foco ou com Esc.
+// The panel: opens near the tray icon (or in the screen corner, from a shortcut), shows one card per
+// unit and the settings, and goes away when it loses focus or with Esc.
 
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -16,12 +16,12 @@ public partial class PanelWindow : Window
     readonly AcService _svc;
     readonly AppConfig _config;
     readonly SettingsView _settings;
-    readonly Dictionary<string, UnitCard> _cartoes = [];
-    POINT? _ancora;
-    DateTime _escondidoEm = DateTime.MinValue;
-    bool _naConfig;
+    readonly Dictionary<string, UnitCard> _cards = [];
+    POINT? _anchor;
+    DateTime _hiddenAt = DateTime.MinValue;
+    bool _inSettings;
 
-    static readonly TimeSpan LeituraVelha = TimeSpan.FromSeconds(30);
+    static readonly TimeSpan StaleRead = TimeSpan.FromSeconds(30);
 
     public PanelWindow(AcService svc, AppConfig config, SettingsView settings)
     {
@@ -29,54 +29,64 @@ public partial class PanelWindow : Window
         _svc = svc;
         _config = config;
         _settings = settings;
-        Config.Content = settings;
+        SettingsHost.Content = settings;
 
-        BtnVoltar.Content = Ui.Icone(Icones.Back, 16);
-        BtnAtualizar.Content = Ui.Icone(Icones.Refresh, 16);
-        BtnConfig.Content = Ui.Icone(Icones.Gear, 16);
-        BtnFechar.Content = Ui.Icone(Icones.Close, 15);
-        BtnAtualizar.Click += async (_, _) => await _svc.AtualizarAsync(listaNova: true);
-        BtnConfig.Click += (_, _) => MostrarConfig(!_naConfig);
-        BtnVoltar.Click += (_, _) => MostrarConfig(false);
-        BtnFechar.Click += (_, _) => Esconder();
-        BtnTentar.Click += async (_, _) => await _svc.AtualizarAsync(listaNova: true);
-        BtnAbrirConfig.Click += (_, _) => MostrarConfig(true);
+        BtnBack.Content = Ui.Icon(Icons.Back, 16);
+        BtnRefresh.Content = Ui.Icon(Icons.Refresh, 16);
+        BtnSettings.Content = Ui.Icon(Icons.Gear, 16);
+        BtnClose.Content = Ui.Icon(Icons.Close, 15);
+        Title = L.App;
+        BtnBack.ToolTip = L.T("Voltar", "Back");
+        BtnRefresh.ToolTip = L.T("Atualizar", "Refresh");
+        BtnSettings.ToolTip = L.T("Configurações", "Settings");
+        BtnClose.ToolTip = L.T("Fechar (Esc)", "Close (Esc)");
+        BtnRetry.Content = L.T("Tentar de novo", "Try again");
+        BtnOpenSettings.Content = L.T("Abrir configurações", "Open settings");
+        BtnRefresh.Click += async (_, _) => await _svc.RefreshAsync(reloadList: true);
+        BtnSettings.Click += (_, _) => ShowSettings(!_inSettings);
+        BtnBack.Click += (_, _) => ShowSettings(false);
+        BtnClose.Click += (_, _) => HidePanel();
+        BtnRetry.Click += async (_, _) => await _svc.RefreshAsync(reloadList: true);
+        BtnOpenSettings.Click += (_, _) => ShowSettings(true);
 
-        _svc.Mudou += Desenhar;
-        Deactivated += (_, _) => Esconder();
+        _svc.Changed += Redraw;
+        // Closed only on a language change (a new panel takes its place) and on exit.
+        Closed += (_, _) => _svc.Changed -= Redraw;
+        Deactivated += (_, _) => HidePanel();
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && !_settings.CapturandoTecla)
+            if (e.Key == Key.Escape && !_settings.CapturingKeys)
             {
-                if (_naConfig) MostrarConfig(false);
-                else Esconder();
+                if (_inSettings) ShowSettings(false);
+                else HidePanel();
                 e.Handled = true;
             }
         };
-        SizeChanged += (_, _) => { if (IsVisible) Posicionar(); };
-        DpiChanged += (_, _) => Dispatcher.BeginInvoke(Posicionar);
-        SourceInitialized += (_, _) => Cantos();
-        Desenhar();
+        SizeChanged += (_, _) => { if (IsVisible) Place(); };
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(Place);
+        SourceInitialized += (_, _) => RoundCorners();
+        Redraw();
     }
 
-    // ── Mostrar e esconder ──────────────────────────────────────────────────
+    // ── Showing and hiding ──────────────────────────────────────────────────
 
-    /// <summary>O clique no ícone: abre perto do cursor ou fecha se já está aberto.</summary>
-    public void Alternar(bool perto)
+    /// <summary>The click on the icon: opens near the cursor, or closes if it is already open.</summary>
+    public void Toggle(bool nearCursor)
     {
-        // O clique no ícone tira o foco do painel antes de chegar aqui: não reabrir na hora.
-        if (IsVisible || DateTime.Now - _escondidoEm < TimeSpan.FromMilliseconds(350))
+        // The click on the icon takes the focus away from the panel before getting here: don't reopen right away.
+        if (IsVisible || DateTime.Now - _hiddenAt < TimeSpan.FromMilliseconds(350))
         {
-            Esconder();
+            HidePanel();
             return;
         }
-        Mostrar(perto);
+        Open(nearCursor);
     }
 
-    public void Mostrar(bool perto, bool config = false)
+    /// <param name="settings">Opens on the settings (always, while there is no token).</param>
+    public void Open(bool nearCursor, bool settings = false)
     {
-        _ancora = perto && GetCursorPos(out var p) ? p : null;
-        MostrarConfig(config || !_svc.TemToken);
+        _anchor = nearCursor && GetCursorPos(out var p) ? p : null;
+        ShowSettings(settings || !_svc.HasToken);
         if (!IsVisible)
         {
             Left = -32000;
@@ -84,18 +94,18 @@ public partial class PanelWindow : Window
             Show();
             UpdateLayout();
         }
-        Posicionar();
+        Place();
         Activate();
         Focus();
-        if (!_naConfig && (DateTime.Now - _svc.LidoEm > LeituraVelha || _svc.Unidades.Count == 0)) _ = _svc.AtualizarAsync();
+        if (!_inSettings && (DateTime.Now - _svc.ReadAt > StaleRead || _svc.Units.Count == 0)) _ = _svc.RefreshAsync();
     }
 
-    public void Esconder()
+    public void HidePanel()
     {
         if (!IsVisible) return;
         Hide();
-        _escondidoEm = DateTime.Now;
-        // Escondido, o app fica o dia todo na bandeja: devolve ao Windows a memória que a tela usou.
+        _hiddenAt = DateTime.Now;
+        // Hidden, the app sits in the tray all day: give back to Windows the memory the UI used.
         Dispatcher.BeginInvoke(async () =>
         {
             await Task.Delay(1500);
@@ -108,180 +118,181 @@ public partial class PanelWindow : Window
 
     [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr proc, nint min, nint max);
 
-    void MostrarConfig(bool sim)
+    void ShowSettings(bool show)
     {
-        _naConfig = sim;
-        if (sim) _settings.Carregar();
-        Desenhar();
+        _inSettings = show;
+        if (show) _settings.Load();
+        Redraw();
     }
 
-    // ── Desenhar ──────────────────────────────────────────────────────────
+    // ── Drawing ───────────────────────────────────────────────────────────
 
-    void Desenhar()
+    void Redraw()
     {
-        Titulo.Text = _naConfig ? "Configurações" : _svc.Demo ? "Ar-condicionado (demonstração)" : "Ar-condicionado";
-        BtnVoltar.Visibility = _naConfig ? Visibility.Visible : Visibility.Collapsed;
-        BtnAtualizar.Visibility = _naConfig ? Visibility.Collapsed : Visibility.Visible;
-        BtnAtualizar.IsEnabled = !_svc.Lendo;
-        BtnConfig.Visibility = _naConfig ? Visibility.Collapsed : Visibility.Visible;
-        Config.Visibility = _naConfig ? Visibility.Visible : Visibility.Collapsed;
-        Cartoes.Visibility = _naConfig ? Visibility.Collapsed : Visibility.Visible;
+        TitleText.Text = _inSettings ? L.T("Configurações", "Settings") : _svc.IsDemo ? $"{L.App} ({L.T("demonstração", "demo")})" : L.App;
+        BtnBack.Visibility = _inSettings ? Visibility.Visible : Visibility.Collapsed;
+        BtnRefresh.Visibility = _inSettings ? Visibility.Collapsed : Visibility.Visible;
+        BtnRefresh.IsEnabled = !_svc.IsReading;
+        BtnSettings.Visibility = _inSettings ? Visibility.Collapsed : Visibility.Visible;
+        SettingsHost.Visibility = _inSettings ? Visibility.Visible : Visibility.Collapsed;
+        Cards.Visibility = _inSettings ? Visibility.Collapsed : Visibility.Visible;
 
-        var unidades = _svc.Unidades;
+        var units = _svc.Units;
 
-        // Os cartões: um por aparelho, reaproveitados entre leituras (guardam o que está a caminho).
-        foreach (var id in _cartoes.Keys.Except(unidades.Select(u => u.Aparelho.Id)).ToList()) _cartoes.Remove(id);
-        foreach (var u in unidades)
+        // The cards: one per unit, reused between reads (they keep what is on its way).
+        foreach (var id in _cards.Keys.Except(units.Select(u => u.Device.Id)).ToList()) _cards.Remove(id);
+        foreach (var u in units)
         {
-            if (_cartoes.TryGetValue(u.Aparelho.Id, out var c)) c.Atualizar(u);
-            else _cartoes[u.Aparelho.Id] = new UnitCard(u, _svc);
+            if (_cards.TryGetValue(u.Device.Id, out var c)) c.Update(u);
+            else _cards[u.Device.Id] = new UnitCard(u, _svc);
         }
-        if (_config.Foco != "todos" && !_cartoes.ContainsKey(_config.Foco)) _config.Foco = "todos";
-        Cartoes.Children.Clear();
-        var primeiro = true;
-        foreach (var u in unidades)
+        if (_config.Focus != AppConfig.AllDevices && !_cards.ContainsKey(_config.Focus)) _config.Focus = AppConfig.AllDevices;
+        Cards.Children.Clear();
+        var first = true;
+        foreach (var u in units)
         {
-            if (_config.Foco != "todos" && u.Aparelho.Id != _config.Foco) continue;
-            var c = _cartoes[u.Aparelho.Id];
-            c.Margin = new Thickness(primeiro ? 0 : 10, 0, 0, 0);
-            primeiro = false;
-            Cartoes.Children.Add(c);
+            if (_config.Focus != AppConfig.AllDevices && u.Device.Id != _config.Focus) continue;
+            var c = _cards[u.Device.Id];
+            c.Margin = new Thickness(first ? 0 : 10, 0, 0, 0);
+            first = false;
+            Cards.Children.Add(c);
         }
 
-        // A troca de aparelho: só com mais de um.
-        Troca.Children.Clear();
-        if (!_naConfig && unidades.Count > 1)
+        // The device switcher: only with more than one.
+        Switcher.Children.Clear();
+        if (!_inSettings && units.Count > 1)
         {
-            void Opcao(string id, string rotulo, bool? ligado)
+            void Option(string id, string label, bool? on)
             {
-                var b = new ToggleButton { Style = Ui.Estilo("Seg"), Height = 30, Margin = new Thickness(0, 0, 4, 0), IsChecked = _config.Foco == id, Tag = Ui.Recurso("Accent") };
-                var conteudo = new StackPanel { Orientation = Orientation.Horizontal };
-                if (ligado is { } l)
+                var b = new ToggleButton { Style = Ui.Style("Seg"), Height = 30, Margin = new Thickness(0, 0, 4, 0), IsChecked = _config.Focus == id, Tag = Ui.Brush("Accent") };
+                var content = new StackPanel { Orientation = Orientation.Horizontal };
+                if (on is { } isOn)
                 {
-                    conteudo.Children.Add(new System.Windows.Shapes.Ellipse
+                    content.Children.Add(new System.Windows.Shapes.Ellipse
                     {
                         Width = 7,
                         Height = 7,
                         Margin = new Thickness(0, 0, 6, 0),
-                        Fill = l ? ArCores.Power : Ui.Recurso("Dim4"),
+                        Fill = isOn ? AcColors.Power : Ui.Brush("Dim4"),
                         VerticalAlignment = VerticalAlignment.Center,
                     });
                 }
-                conteudo.Children.Add(new TextBlock { Text = rotulo, VerticalAlignment = VerticalAlignment.Center });
-                b.Content = conteudo;
-                System.Windows.Automation.AutomationProperties.SetName(b, ligado is null ? rotulo : $"{rotulo} ({(ligado == true ? "ligado" : "desligado")})");
+                content.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+                b.Content = content;
+                System.Windows.Automation.AutomationProperties.SetName(b, on is null ? label : $"{label} ({(on == true ? L.T("ligado", "on") : L.T("desligado", "off"))})");
                 b.Click += (_, _) =>
                 {
-                    _config.Foco = id;
-                    TrySalvar();
-                    Desenhar();
+                    _config.Focus = id;
+                    TrySave();
+                    Redraw();
                 };
-                Troca.Children.Add(b);
+                Switcher.Children.Add(b);
             }
-            foreach (var u in unidades) Opcao(u.Aparelho.Id, NomeCurto(u.Aparelho.Nome), u.Estado?.Ligado ?? false);
-            Opcao("todos", "Os dois", null);
-            if (unidades.Count > 2) ((TextBlock)((StackPanel)((ToggleButton)Troca.Children[^1]).Content).Children[0]).Text = "Todos";
+            foreach (var u in units) Option(u.Device.Id, ShortName(u.Device.Name), u.State?.On ?? false);
+            Option(AppConfig.AllDevices, units.Count > 2 ? L.T("Todos", "All") : L.T("Os dois", "Both"), null);
         }
 
-        // A mensagem: conectando, falha geral ou nenhum aparelho.
-        string? titulo = null, texto = null;
-        var podeTentar = true;
-        if (!_naConfig && unidades.Count == 0)
+        // The message: connecting, general failure or no devices.
+        string? title = null, text = null;
+        var canRetry = true;
+        if (!_inSettings && units.Count == 0)
         {
-            if (_svc.Lendo) (titulo, texto, podeTentar) = ("Conectando aos ares-condicionados…", "", false);
-            else if (!_svc.TemToken) (titulo, texto, podeTentar) = ("Falta o token da LG ThinQ", "Crie um token pessoal em connect-pat.lgthinq.com e salve nas configurações.", false);
-            else if (_svc.ErroGeral is { } e) (titulo, texto) = ("Não consegui ler os ares-condicionados", e);
-            else (titulo, texto) = ("Nenhum ar-condicionado na conta", "A conta ThinQ deste token não tem ar-condicionado.");
+            if (_svc.IsReading) (title, text, canRetry) = (L.T("Conectando aos ares-condicionados…", "Connecting to the air conditioners…"), "", false);
+            else if (!_svc.HasToken) (title, text, canRetry) = (L.T("Falta o token da LG ThinQ", "LG ThinQ token missing"), L.T("Crie um token pessoal em connect-pat.lgthinq.com e salve nas configurações.", "Create a personal access token at connect-pat.lgthinq.com and save it in Settings."), false);
+            else if (_svc.GeneralError is { } e) (title, text) = (L.T("Não consegui ler os ares-condicionados", "Couldn't read the air conditioners"), e);
+            else (title, text) = (L.T("Nenhum ar-condicionado na conta", "No air conditioners on the account"), L.T("A conta ThinQ deste token não tem ar-condicionado.", "The ThinQ account of this token has no air conditioners."));
         }
-        else if (!_naConfig && _svc.ErroGeral is { } e2)
+        else if (!_inSettings && _svc.GeneralError is { } e2)
         {
-            (titulo, texto) = ("Não consegui atualizar", e2);
+            (title, text) = (L.T("Não consegui atualizar", "Couldn't refresh"), e2);
         }
-        Mensagem.Visibility = titulo is null ? Visibility.Collapsed : Visibility.Visible;
-        MensagemTitulo.Text = titulo ?? "";
-        MensagemTexto.Text = texto ?? "";
-        MensagemTexto.Visibility = string.IsNullOrEmpty(texto) ? Visibility.Collapsed : Visibility.Visible;
-        BtnTentar.Visibility = podeTentar ? Visibility.Visible : Visibility.Collapsed;
-        BtnAbrirConfig.Visibility = !_svc.TemToken || (_svc.ErroGeral?.Contains("token", StringComparison.OrdinalIgnoreCase) ?? false) ? Visibility.Visible : Visibility.Collapsed;
+        Message.Visibility = title is null ? Visibility.Collapsed : Visibility.Visible;
+        MessageTitle.Text = title ?? "";
+        MessageText.Text = text ?? "";
+        MessageText.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        BtnRetry.Visibility = canRetry ? Visibility.Visible : Visibility.Collapsed;
+        BtnOpenSettings.Visibility = !_svc.HasToken || (_svc.GeneralError?.Contains("token", StringComparison.OrdinalIgnoreCase) ?? false) ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    static string NomeCurto(string nome)
+    static string ShortName(string name)
     {
-        // "Ar do Quarto" → "Quarto"; o nome inteiro fica na dica e no cartão.
-        foreach (var prefixo in new[] { "Ar-condicionado ", "Ar condicionado ", "Ar do ", "Ar da ", "Ar de ", "Ar " })
-            if (nome.StartsWith(prefixo, StringComparison.OrdinalIgnoreCase) && nome.Length > prefixo.Length) return nome[prefixo.Length..];
-        return nome;
+        // "Ar do Quarto" → "Quarto", "Bedroom AC" → "Bedroom"; the full name stays in the tooltip and on the card.
+        foreach (var prefix in new[] { "Ar-condicionado ", "Ar condicionado ", "Ar do ", "Ar da ", "Ar de ", "Ar ", "Air conditioner ", "AC " })
+            if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && name.Length > prefix.Length) return name[prefix.Length..];
+        foreach (var suffix in new[] { " air conditioner", " AC" })
+            if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && name.Length > suffix.Length) return name[..^suffix.Length];
+        return name;
     }
 
-    void TrySalvar()
+    void TrySave()
     {
-        try { _config.Salvar(); }
-        catch (Exception e) { Log.Erro("salvar config", e); }
+        try { _config.Save(); }
+        catch (Exception e) { Log.Error("save config", e); }
     }
 
-    // ── Posição (em pixels físicos, no monitor do cursor) ───────────────────────
+    // ── Position (in physical pixels, on the cursor's monitor) ──────────────────
 
-    void Posicionar()
+    void Place()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
-        var ponto = _ancora ?? (GetCursorPos(out var c) ? c : new POINT());
-        var mon = MonitorFromPoint(ponto, MonitorDefaultToNearest);
+        var point = _anchor ?? (GetCursorPos(out var c) ? c : new POINT());
+        var mon = MonitorFromPoint(point, MonitorDefaultToNearest);
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (!GetMonitorInfo(mon, ref info)) return;
-        var escala = GetDpiForMonitor(mon, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1.0;
+        var scale = GetDpiForMonitor(mon, 0, out var dpi, out _) == 0 ? dpi / 96.0 : 1.0;
         var work = info.rcWork;
-        var tela = info.rcMonitor;
+        var screen = info.rcMonitor;
 
-        // Não passar da altura da área útil: o conteúdo rola.
-        var maxAlt = (work.Bottom - work.Top) / escala - 24;
-        Rolagem.MaxHeight = Math.Max(200, maxAlt - 80);
+        // Don't go past the height of the work area: the content scrolls.
+        var maxHeight = (work.Bottom - work.Top) / scale - 24;
+        Scroller.MaxHeight = Math.Max(200, maxHeight - 80);
 
-        var w = (int)Math.Ceiling(ActualWidth * escala);
-        var h = (int)Math.Ceiling(ActualHeight * escala);
-        var m = (int)(12 * escala);
+        var w = (int)Math.Ceiling(ActualWidth * scale);
+        var h = (int)Math.Ceiling(ActualHeight * scale);
+        var m = (int)(12 * scale);
         int x, y;
-        if (_ancora is null)
+        if (_anchor is null)
         {
-            // Por atalho: o canto perto do relógio.
+            // From a shortcut: the corner near the clock.
             x = work.Right - w - m;
             y = work.Bottom - h - m;
         }
-        else if (work.Top > tela.Top)
+        else if (work.Top > screen.Top)
         {
-            x = Prender(ponto.X - w / 2, work.Left + m, work.Right - w - m);
+            x = Clamp(point.X - w / 2, work.Left + m, work.Right - w - m);
             y = work.Top + m;
         }
-        else if (work.Left > tela.Left)
+        else if (work.Left > screen.Left)
         {
             x = work.Left + m;
-            y = Prender(ponto.Y - h / 2, work.Top + m, work.Bottom - h - m);
+            y = Clamp(point.Y - h / 2, work.Top + m, work.Bottom - h - m);
         }
-        else if (work.Right < tela.Right)
+        else if (work.Right < screen.Right)
         {
             x = work.Right - w - m;
-            y = Prender(ponto.Y - h / 2, work.Top + m, work.Bottom - h - m);
+            y = Clamp(point.Y - h / 2, work.Top + m, work.Bottom - h - m);
         }
         else
         {
-            x = Prender(ponto.X - w / 2, work.Left + m, work.Right - w - m);
+            x = Clamp(point.X - w / 2, work.Left + m, work.Right - w - m);
             y = work.Bottom - h - m;
         }
         SetWindowPos(hwnd, HwndTopmost, x, y, 0, 0, SwpNoSize | SwpNoActivate);
     }
 
-    static int Prender(int v, int min, int max) => max < min ? min : Math.Clamp(v, min, max);
+    static int Clamp(int v, int min, int max) => max < min ? min : Math.Clamp(v, min, max);
 
-    /// <summary>Cantos arredondados e borda discreta do Windows 11 (no 10, nada muda).</summary>
-    void Cantos()
+    /// <summary>Rounded corners and the subtle Windows 11 border (on 10, nothing changes).</summary>
+    void RoundCorners()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        int redondo = 2;
-        DwmSetWindowAttribute(hwnd, 33, ref redondo, sizeof(int));
-        int borda = 0x00332D2A; // COLORREF (BGR) de #2A2D33
-        DwmSetWindowAttribute(hwnd, 34, ref borda, sizeof(int));
-        int escuro = 1;
-        DwmSetWindowAttribute(hwnd, 20, ref escuro, sizeof(int));
+        int round = 2;
+        DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
+        int border = 0x00332D2A; // COLORREF (BGR) of #2A2D33
+        DwmSetWindowAttribute(hwnd, 34, ref border, sizeof(int));
+        int dark = 1;
+        DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int));
     }
 
     // ── Win32 ─────────────────────────────────────────────────────────────
